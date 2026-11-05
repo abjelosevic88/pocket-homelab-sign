@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/abjelosevic88/pocket-homelab-sign/internal/ai"
+	"github.com/abjelosevic88/pocket-homelab-sign/internal/mailer"
 	"github.com/abjelosevic88/pocket-homelab-sign/internal/notify"
 	"github.com/abjelosevic88/pocket-homelab-sign/internal/pocket"
 )
@@ -66,11 +67,37 @@ func (s *Server) handleIntegrationTest(w http.ResponseWriter, r *http.Request) {
 				msg = fmt.Sprintf("%s %s, %s", a.name, v, how)
 				switch a.slug {
 				case "documents":
-					_, err = conn.client.SearchDocuments(ctx, "", 1)
+					var ds []pocket.Document
+					if ds, err = conn.client.SearchDocuments(ctx, "", 1); err == nil && len(ds) > 0 {
+						msg += ", your archive can be read"
+					}
 				case "contacts":
 					_, err = conn.client.SearchContacts(ctx, "a", 1)
+				case "files":
+					var es []pocket.FileEntry
+					if es, err = conn.client.ListFiles(ctx, "", "/"); err == nil {
+						msg += fmt.Sprintf(", %d things in your files", len(es))
+					}
+				case "invoicing":
+					var invs []pocket.Invoice
+					if invs, err = conn.client.Invoices(ctx, "", 50); err == nil {
+						msg += fmt.Sprintf(", %d recent invoices", len(invs))
+					}
+				case "mail":
+					msg += " — use Send a test email under Email to try a real one"
 				}
 			}
+		}
+	} else if in.Which == "smtp" {
+		cfg := s.smtpConfig(ctx, uid, st)
+		if in.URL != "" {
+			cfg.Host = strings.TrimSpace(in.URL)
+		}
+		if in.Key != "" && !strings.Contains(in.Key, "••") {
+			cfg.Password = in.Key
+		}
+		if err = mailer.Check(cfg); err == nil {
+			msg = "The mail server answers and the sign-in works"
 		}
 	} else if in.Which == "openai" {
 		c := ai.New(urlOr(st.OpenAIBaseURL), keyOr(st.OpenAIKey), st.OpenAIModel, 20*time.Second)

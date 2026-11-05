@@ -28,12 +28,13 @@ RUN apk add --no-cache ca-certificates tzdata curl \
 COPY --from=build /out/pocket-sign /usr/local/bin/pocket-sign
 ENV DATA_DIR=/data PORT=8080 HOST=0.0.0.0
 VOLUME ["/data"]
-EXPOSE 8080
+# 8081 = the optional public listener (PUBLIC_PORT): only the signing pages and their API
+EXPOSE 8080 8081
 USER app
 WORKDIR /data
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD curl -fsS http://localhost:8080/healthz || exit 1
 LABEL org.opencontainers.image.title="Pocket Sign" \
-      org.opencontainers.image.description="Follow every parcel in one place: tracking from 17TRACK or Cainiao, shipping emails from Pocket Mail, pushes when it is out for delivery or ready to pick up, return deadlines. One Go binary, one SQLite file, one volume." \
+      org.opencontainers.image.description="E-signatures on your own server: send a PDF to people to sign or sign it yourself, signing links without an account, reminders, a certificate and a digitally sealed PDF. One Go binary, one SQLite file, one volume." \
       org.opencontainers.image.source="https://github.com/abjelosevic88/pocket-homelab-sign" \
       org.opencontainers.image.licenses="MIT"
 ENTRYPOINT ["pocket-sign"]

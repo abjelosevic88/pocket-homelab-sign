@@ -1,5 +1,5 @@
 # Pocket Sign behind Caddy. Homepage widgets and linked apps send their own
 # bearer token to /api/*.
-parcels.example.com {
+sign.example.com {
 	reverse_proxy pocket-sign:8080
 }

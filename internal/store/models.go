@@ -62,6 +62,7 @@ type Document struct {
 	VoidReason   string `json:"void_reason"`
 	TemplateID   *int64 `json:"template_id"`
 	DirectNonce  string `json:"-"`
+	DirectHash   string `json:"-"`
 	Uses         int    `json:"uses"`
 	Text         string `json:"-"`
 	Summary      string `json:"-"` // JSON
@@ -101,6 +102,7 @@ type Recipient struct {
 	EmailCode     string `json:"-"`
 	EmailCodeAt   string `json:"-"`
 	CodeFails     int    `json:"-"`
+	LockedUntil   string `json:"-"`
 	SentAt        string `json:"sent_at"`
 	OpenedAt      string `json:"opened_at"`
 	DoneAt        string `json:"done_at"`

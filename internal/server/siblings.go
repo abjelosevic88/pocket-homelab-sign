@@ -168,6 +168,9 @@ func (s *Server) siblingFor(ctx context.Context, u *store.User, st store.Setting
 	if u == nil {
 		return nil, &notConnected{"nobody to act for"}
 	}
+	if s.cfg.DemoData {
+		return nil, &notConnected{a.name + " is not used in demo mode"}
+	}
 	mode, url, token, public := connSettings(st, a)
 	switch s.connMode(mode, token) {
 	case modeOff:

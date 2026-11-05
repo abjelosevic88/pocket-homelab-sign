@@ -88,6 +88,7 @@ CREATE TABLE documents (
   void_reason    TEXT NOT NULL DEFAULT '',
   template_id    INTEGER,                            -- the template it was made from (no FK: templates may go)
   direct_nonce   TEXT NOT NULL DEFAULT '',           -- templates: '' = no public link; else the link is derived from it
+  direct_hash    TEXT NOT NULL DEFAULT '',           -- sha256 of that link's token, to find the template from the link
   uses           INTEGER NOT NULL DEFAULT 0,         -- templates: documents made from it
   text           TEXT NOT NULL DEFAULT '',           -- the PDF's words (pdf.js in the editor), for search and AI
   summary        TEXT NOT NULL DEFAULT '',           -- JSON: the AI summary, '' = none yet
@@ -101,6 +102,7 @@ CREATE TABLE documents (
 );
 CREATE INDEX documents_user ON documents(user_id, kind, status, updated_at);
 CREATE INDEX documents_source ON documents(user_id, source, source_ref);
+CREATE INDEX documents_direct ON documents(direct_hash) WHERE direct_hash != '';
 
 CREATE TABLE recipients (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,6 +121,7 @@ CREATE TABLE recipients (
   email_code      TEXT NOT NULL DEFAULT '',        -- sha256 of the emailed code
   email_code_at   TEXT NOT NULL DEFAULT '',
   code_fails      INTEGER NOT NULL DEFAULT 0,
+  locked_until    TEXT NOT NULL DEFAULT '',        -- too many wrong codes: no more tries before this time
   sent_at         TEXT NOT NULL DEFAULT '',
   opened_at       TEXT NOT NULL DEFAULT '',
   done_at         TEXT NOT NULL DEFAULT '',

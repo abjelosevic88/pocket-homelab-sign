@@ -1,10 +1,10 @@
-// ⌘K / "/" — find a parcel by name, number, shop or order, jump to a page, or run a command from the keyboard.
+// ⌘K / "/" — find a document or template by title or person, jump to a page, or run a command from the keyboard.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { api, V1 } from '../lib/api'
-import { STATUS } from '../lib/parcels'
-import type { Parcel } from '../lib/types'
+import { docStatusLabel } from '../lib/status'
+import type { DocumentRow } from '../lib/types'
 import { useDebounce } from './ui'
 import { Icon } from './icons'
 
@@ -16,11 +16,11 @@ export function CommandPalette({ onClose, commands }: { onClose: () => void; com
   const [hi, setHi] = useState(0)
   const list = useRef<HTMLDivElement>(null)
   const dq = useDebounce(q.trim(), 200)
-  const [found, setFound] = useState<Parcel[] | null>(null)
+  const [found, setFound] = useState<{ documents: DocumentRow[]; templates: DocumentRow[] } | null>(null)
   useEffect(() => {
     if (dq.length < 2) { setFound(null); return }
     let live = true
-    api.get<{ parcels: Parcel[] }>(`${V1}/search?q=${encodeURIComponent(dq)}&limit=8`).then(f => { if (live) setFound(f.parcels) }).catch(() => {})
+    api.get<{ documents: DocumentRow[]; templates: DocumentRow[] }>(`${V1}/search?q=${encodeURIComponent(dq)}`).then(f => { if (live) setFound(f) }).catch(() => {})
     return () => { live = false }
   }, [dq])
 
@@ -30,13 +30,12 @@ export function CommandPalette({ onClose, commands }: { onClose: () => void; com
     const words = n.split(/\s+/).filter(Boolean)
     const hit = (text: string) => words.every(w => text.toLowerCase().includes(w))
     const cmds = commands.filter(c => !n || hit(`${c.label} ${c.keywords || ''}`)).map(c => ({ key: c.id, group: 'Commands', icon: <Icon name={c.icon} size={16} />, label: c.label, hint: c.hint, run: c.run }))
-    const parcels = (n.length >= 2 ? found || [] : []).map(p => ({ key: `p${p.id}`, group: 'Parcels', icon: <Icon name={STATUS[p.status]?.icon || 'package'} size={16} />, label: p.title,
-      sub: [p.status_label, p.shop, p.tracking_number].filter(Boolean).join(' · '), run: () => navigate(`/parcels/${p.id}`) }))
-    // a pasted tracking number nobody follows yet: offer to add it
-    const raw = q.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
-    const add = raw.length >= 8 && /\d{4}/.test(raw) && !(found || []).some(p => p.tracking_number === raw)
-      ? [{ key: 'track', group: 'Commands', icon: <Icon name="plus" size={16} />, label: `Follow ${raw}`, run: () => window.dispatchEvent(new CustomEvent('psg:add', { detail: { number: raw } })) }] : []
-    return n ? [...parcels, ...add, ...cmds] : cmds
+    const who = (d: DocumentRow) => d.recipients.map(r => r.name || r.email).filter(Boolean).slice(0, 3).join(', ')
+    const docs = (n.length >= 2 ? found?.documents || [] : []).slice(0, 8).map(d => ({ key: `d${d.id}`, group: 'Documents', icon: <Icon name="file-text" size={16} />, label: d.title,
+      sub: [docStatusLabel(d.status), who(d)].filter(Boolean).join(' · '), run: () => navigate(`/documents/${d.id}`) }))
+    const tpls = (n.length >= 2 ? found?.templates || [] : []).slice(0, 5).map(d => ({ key: `t${d.id}`, group: 'Templates', icon: <Icon name="template" size={16} />, label: d.title,
+      sub: 'Template', run: () => navigate(`/templates?use=${d.id}`) }))
+    return n ? [...docs, ...tpls, ...cmds] : cmds
   }, [q, found, commands, navigate])
   useEffect(() => setHi(0), [q])
   useEffect(() => { list.current?.querySelector(`[data-i="${hi}"]`)?.scrollIntoView({ block: 'nearest' }) }, [hi])
@@ -48,7 +47,7 @@ export function CommandPalette({ onClose, commands }: { onClose: () => void; com
       <div className="palette-box" role="dialog" aria-label="Search and commands">
         <div className="pal-input">
           <Icon name="search" size={18} />
-          <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Find a parcel, paste a tracking number, or run a command…" aria-label="Search"
+          <input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Find a document or template, or run a command…" aria-label="Search"
             onKeyDown={e => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(rows.length - 1, h + 1)) }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(0, h - 1)) }

@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { api, V1 } from './api'
 import { setDateFormats, type DateFormat, type TimeFormat } from './format'
-import type { Settings, User } from './types'
+import type { Settings, User } from './account'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 

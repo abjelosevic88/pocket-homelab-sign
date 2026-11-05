@@ -188,19 +188,20 @@ DocumentRow + { "message": "", "order_mode": "parallel", "certificate": true, "r
 | GET | `/overview` | → `{counts: {draft, pending, completed, declined, expired, voided, templates, to_sign}, to_sign: [InboxItem], waiting: [DocumentRow], drafts: [DocumentRow], recent: [DocumentRow], activity: [AuditEvent]}` |
 | GET | `/summary` | compact overview for Pocket AI / Day (same keys, lists capped at 10) |
 | GET | `/documents` | `?status=draft\|pending\|completed\|declined\|expired\|voided\|ended\|all&q=&limit=&offset=` → `{items: [DocumentRow], total}` (no templates) |
-| POST | `/documents` | multipart `file` (PDF ≤ 40 MB) + optional `title`, `self_sign=1` → Document (draft). JSON alternative (links, scripts): `{title, pdf_base64, message, recipients: [{name,email,role}], fields: [...]?, auto_fields: true?, send: false, expires_in_days, remind_every, order_mode, source_ref, source_url, self_sign}` |
+| POST | `/documents` | multipart `file` (PDF ≤ 40 MB) + optional `title`, `self_sign=1` → Document (draft). JSON alternative (links, scripts): `{title, pdf_base64, file_name, message, recipients: [{name,email,role,role_name,position}], fields: [{recipient_index, kind, page, x, y, w, h, required, label}]?, auto_fields: true?, send: false, expires_in_days, remind_every, order_mode, certificate, source_ref, source_url, self_sign}` → 201 Document; with `send: true` → 201 `{document, emails}`, or 422 `{error, document}` when the draft was made but could not go out. `source` = the acting app's slug (link tokens) |
 | POST | `/documents/import` | `{app: "documents"\|"files"\|"invoicing", id?, path?, title?, self_sign?}` → Document (draft) from a Pocket app |
 | GET | `/documents/{id}` | → Document (also templates) |
 | PUT | `/documents/{id}` | partial: `title, message, order_mode, expires_at, remind_every, remind_max, certificate, text` (draft: all; pending: expires_at, remind_*) |
 | DELETE | `/documents/{id}` | not while pending (409 "cancel it first") |
 | PUT | `/documents/{id}/recipients` | draft: replace all `[{id?, name, email, role, role_name, position, access_code?, verify_email, contact_id}]` (`access_code`: absent = keep, "" = remove) → `[Recipient]` (fields of removed people go too) |
-| PUT | `/documents/{id}/recipients/{rid}` | pending, person not done: `{name, email}` → new link, invitation re-sent → Recipient |
+| PUT | `/documents/{id}/recipients/{rid}` | pending, person not done (or draft): `{name, email}` → new link, invitation re-sent when it is their turn → `{recipient: Recipient, emails}` |
 | POST | `/documents/{id}/recipients/{rid}/reset` | new link (old one stops working) → Recipient |
 | PUT | `/documents/{id}/fields` | draft: replace all `[{id?, recipient_id, kind, page, x, y, w, h, required, label, value?}]` → `[Field]` (`value` only kept for boxes of the owner in self-sign drafts) |
 | POST | `/documents/{id}/send` | `{message?}` → `{document: Document, emails: [{recipient_id, sent: bool, error}]}`; validates: ≥1 signer/approver/viewer, every signer has a box, emails valid, unique |
 | POST | `/documents/{id}/remind` | `{recipient_id?}` → `{emails: [...]}` |
 | POST | `/documents/{id}/void` | `{reason}` → Document |
-| POST | `/documents/{id}/duplicate` | → Document (new draft, same PDF/people/boxes, no values) |
+| POST | `/documents/{id}/duplicate` | → Document (new draft — or template copy — same PDF/people/boxes, no values) |
+| POST | `/documents/{id}/reseal` | completed but the signed PDF is missing (sealing failed): make it again → Document |
 | POST | `/documents/{id}/save-template` | `{title?}` → Document (kind template) |
 | GET | `/documents/{id}/pdf` | original PDF |
 | GET | `/documents/{id}/signed.pdf` | the signed PDF (`?download=1` = attachment) |
@@ -212,7 +213,7 @@ DocumentRow + { "message": "", "order_mode": "parallel", "certificate": true, "r
 | POST | `/ai/fields` | `{document_id, items: [{page, text, x, y, w, h}]}` (pdf.js text runs, fractions) → `{fields: [{kind, page, x, y, w, h, label, recipient_index}]}` |
 | GET | `/templates` | → `[DocumentRow + {direct_url, uses, roles: [{id, role_name, role, name, email}]}]` |
 | POST | `/templates` | multipart `file` + `title` → Document (kind template) |
-| POST | `/templates/{id}/use` | `{title?, message?, people: [{recipient_id, name, email}], send: false}` → Document (draft, or sent) |
+| POST | `/templates/{id}/use` | `{title?, message?, people: [{recipient_id, name, email, contact_id?}], send: false}` → 201 Document (draft); with `send: true` → 201 `{document, emails}` (422 `{error, document}` when it could not go out) |
 | POST | `/templates/{id}/direct` | `{enabled}` → `{direct_url}` (anyone with the link can fill in the first person and sign) |
 | GET | `/inbox` | → `{waiting: [InboxItem], done: [InboxItem]}` (documents for my email, from anyone on this box) |
 | GET | `/inbox/{rid}` | → SigningView (signed in: no codes) |
@@ -223,14 +224,14 @@ DocumentRow + { "message": "", "order_mode": "parallel", "certificate": true, "r
 | GET | `/links/documents` `?q=` · `/links/files` `?path=` · `/links/invoicing` `?q=` | pickers: `{connected, items, error?, app_url?}` |
 | GET | `/activity` | `?limit=` → `[AuditEvent]` |
 | GET | `/search` | `?q=` → `{documents: [DocumentRow], templates: [DocumentRow]}` |
-| GET | `/day/{date}` | → `{sent: [DocumentRow], completed: [DocumentRow], signed: [{document_id, title, name, at}], signed_by_me: [InboxItem]}` |
+| GET | `/day/{date}` | → `{date, sent: [DocumentRow], completed: [DocumentRow], signed: [{document_id, title, name, action, at}], signed_by_me: [InboxItem]}` (`action`: signed, approved, viewed, declined) |
 | GET | `/stats` | `?months=12` → `{months: [{month, sent, completed, declined}], avg_hours_to_complete, completion_rate}` |
 | POST | `/verify` | multipart `file` → VerifyResult |
 | GET/PUT | `/settings`, `/settings/system`, users, tokens, backup, `export.json`, `export.csv`, `import`, `integrations/test`, `notify/test`, `ai/status`, `ai/models` | as in every Pocket app |
 | POST | `/email/test` | send a test email to myself → `{ok, error}` |
 | GET/POST/DELETE | `/seal` (admin) | GET → `{subject, issuer, not_after, uploaded}`; POST multipart `p12` + `password`; DELETE = back to the generated one |
 
-VerifyResult: `{sha256, match: bool, kind: "signed"|"original"|"", document: {title, status, completed_at, signers: [{name, done_at, role}]} | null}`.
+VerifyResult: `{sha256, match: bool, kind: "signed"|"original"|"", document: {title, status, completed_at, signers: [{name, done_at, role}]} | null, seal: {signed, valid, name, at?, error?}}` — `seal` reads the PDF's own digital signature (no trust list: "changed since sealing or not").
 
 ### Public routes (no account; also on the PUBLIC_PORT listener)
 
@@ -238,18 +239,29 @@ VerifyResult: `{sha256, match: bool, kind: "signed"|"original"|"", document: {ti
 |---|---|---|
 | GET | `/api/v1/public/sign/{token}` | SigningView (`locked` when a code is needed and no valid `X-Sign-Ticket`) |
 | GET | `/api/v1/public/sign/{token}/pdf` | the original PDF |
-| POST | `/api/v1/public/sign/{token}/unlock` | `{code}` (access code or emailed code) → `{ticket}`; 5 wrong tries → locked 15 min |
-| POST | `/api/v1/public/sign/{token}/email-code` | email a 6-digit code (valid 15 min, max one a minute) |
+| POST | `/api/v1/public/sign/{token}/unlock` | `{code}` (the access code or the emailed code, whichever is needed); when BOTH are needed `{code, email_code}` → `{ticket}`; wrong → 401 `{error, needs_code, needs_email_code}`; 5 wrong tries → 429, locked 15 min |
+| POST | `/api/v1/public/sign/{token}/email-code` | email a 6-digit code (valid 15 min, max one a minute → 429) → `{sent, email_hint}`; 502 when the email could not go out |
 | POST | `/api/v1/public/sign/{token}/opened` | mark opened (POST so link previews don't count) |
 | POST | `/api/v1/public/sign/{token}/complete` | `{consent: true, values: [{id, value}], save_signature?: false}` → SigningView |
 | POST | `/api/v1/public/sign/{token}/decline` | `{reason}` → SigningView |
 | GET | `/api/v1/public/sign/{token}/download` | the signed PDF once completed |
-| GET | `/api/v1/public/template/{token}` | `{title, sender: {name}, role_name, pages, fields}` for a template's direct link |
+| GET | `/api/v1/public/template/{token}` | `{title, message, sender: {name}, role_name, pages, fields, app_title}` for a template's direct link |
 | POST | `/api/v1/public/template/{token}` | `{name, email}` → `{token}` → the page goes to `/s/<token>` |
 | POST | `/api/v1/public/verify` | multipart `file` → VerifyResult |
 
-Public routes are rate-limited per IP (in memory). Pages: `/s/:token`,
-`/t/:token`, `/check` (verify). The SPA serves them without login.
+Public routes are rate-limited per IP (in memory): 240 requests / 5 min for
+the group, 10 template-link starts an hour, 30 checks / 10 min. Pages:
+`/s/:token`, `/t/:token`, `/check` (verify). The SPA serves them without
+login. Locked links: everything but the view and the unlock routes answers
+401 `{error, locked: true}` until `X-Sign-Ticket` is sent.
+
+Filling in (`complete`): only the person's own boxes (another id → 400);
+`email` boxes always get their email, `name` boxes their name when left
+empty, `date` boxes the day in the owner's date format when left empty;
+signatures/initials must be `data:image/…;base64` (PNG or JPEG, re-encoded
+as PNG ≤ 1200 px wide); required text boxes must be filled. A template
+link's visitor has `auth_method` `direct` and goes first (the document is
+one-after-another).
 
 ## Email
 

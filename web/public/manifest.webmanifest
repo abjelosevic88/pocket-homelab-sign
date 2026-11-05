@@ -1,11 +1,11 @@
 {
   "name": "Pocket Sign",
-  "short_name": "Parcels",
-  "description": "Follow every parcel in one place: where it is, when it arrives, and a push when it is out for delivery or ready to pick up.",
+  "short_name": "Sign",
+  "description": "Send a PDF to people to sign, or sign one yourself: signing links that work on any phone, reminders, and the signed PDF with a certificate.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f5f6f8",
-  "theme_color": "#8b5e34",
+  "theme_color": "#33449a",
   "icons": [
     { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
@@ -14,8 +14,8 @@
     { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
   ],
   "shortcuts": [
-    { "name": "Add a parcel", "url": "/?add=1" },
-    { "name": "Parcels", "url": "/parcels" },
-    { "name": "Found in email", "url": "/email" }
+    { "name": "New document", "url": "/new" },
+    { "name": "To sign", "url": "/?view=to-sign" },
+    { "name": "Documents", "url": "/documents" }
   ]
 }

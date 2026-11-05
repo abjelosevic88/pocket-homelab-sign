@@ -33,7 +33,7 @@ export default function Login({ mode }: { mode: 'login' | 'setup' }) {
         <div className="login-brand">
           <img src="/favicon.svg" alt="" width={44} height={44} />
           <h1>{title}</h1>
-          <p className="login-tagline">{mode === 'setup' ? 'Welcome! Create the first account to get started.' : 'Every parcel in one place: where it is and when it arrives.'}</p>
+          <p className="login-tagline">{mode === 'setup' ? 'Welcome! Create the first account to get started.' : 'Send a PDF to sign, or sign one yourself.'}</p>
         </div>
         {sso && <>
           <a className="btn primary lg wide" href={`${V1}/auth/oidc/start?next=${encodeURIComponent(from)}`}>
@@ -50,7 +50,7 @@ export default function Login({ mode }: { mode: 'login' | 'setup' }) {
           {err && <div className="callout danger"><Icon name="alert" size={15} /><span>{err}</span></div>}
           <button className={`btn lg wide ${sso ? '' : 'primary'}`} disabled={busy}>{busy ? 'Please wait…' : mode === 'setup' ? 'Create account' : 'Sign in'}</button>
         </form>
-        {mode === 'setup' && <p className="login-note">You become the admin. Add the household under Settings → People; everyone follows their own parcels.</p>}
+        {mode === 'setup' && <p className="login-note">You become the admin. Add the household under Settings → People; everyone sends and signs their own documents.</p>}
       </div>
       {status?.version && <p className="login-version">Pocket Sign v{status.version.replace(/^v/, '')}</p>}
     </div>

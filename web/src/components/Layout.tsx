@@ -8,7 +8,6 @@ import { Icon } from './icons'
 import { Sidebar } from './Sidebar'
 import { CommandPalette, type PaletteCommand } from './CommandPalette'
 import { ShortcutsSheet } from './ShortcutsSheet'
-import { ParcelModal } from './ParcelForms'
 import { Avatar, type MenuItem, MenuButton, modalOpen, useIsMobile, useMediaQuery } from './ui'
 import { AskButton } from './AskButton'
 
@@ -23,8 +22,6 @@ export function useCrumb(title: string | undefined) {
   useEffect(() => { set(title || ''); return () => set('') }, [title, set])
 }
 
-/** Open "Add a parcel" from anywhere (a page's button), optionally with a number. */
-export const openAdd = (number = '') => window.dispatchEvent(new CustomEvent('psg:add', { detail: { number } }))
 
 export default function Layout() {
   return <DataProvider><Shell /></DataProvider>
@@ -33,7 +30,7 @@ export default function Layout() {
 function Shell() {
   const navigate = useNavigate()
   const loc = useLocation()
-  const [sp, setSp] = useSearchParams()
+  const [sp] = useSearchParams()
   const mobile = useIsMobile()
   const narrow = useMediaQuery('(max-width: 1099px)')
   const drawer = mobile || narrow
@@ -49,24 +46,17 @@ function Shell() {
 
   const [palette, setPalette] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
-  const [adding, setAdding] = useState<{ number: string } | null>(null)
+  const add = () => { closeDrawer(); navigate('/new') }
 
-  const add = (number = '') => { closeDrawer(); setAdding({ number }) }
-  const addRef = useRef(add)
-  addRef.current = add
-
-  // /?add=1 (the PWA shortcut) or /?track=<number> (a share or a link from another app) opens the dialog
+  // /?view=to-sign (the PWA shortcut) opens what waits for me
   useEffect(() => {
-    const a = sp.get('add'), t = sp.get('track')
-    if (a || t) { addRef.current(t || ''); setSp(new URLSearchParams(), { replace: true }) }
+    if (sp.get('view') === 'to-sign') navigate('/documents?status=to_sign', { replace: true })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const open = () => setShortcuts(true)
-    const make = (e: Event) => addRef.current((e as CustomEvent<{ number?: string }>).detail?.number || '')
     window.addEventListener('psg:shortcuts', open)
-    window.addEventListener('psg:add', make)
-    return () => { window.removeEventListener('psg:shortcuts', open); window.removeEventListener('psg:add', make) }
+    return () => window.removeEventListener('psg:shortcuts', open)
   }, [])
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -78,13 +68,12 @@ function Shell() {
       switch (e.key) {
         case '/': e.preventDefault(); setPalette(true); break
         case '?': e.preventDefault(); setShortcuts(true); break
-        case 'n': e.preventDefault(); addRef.current(''); break
+        case 'n': go('/new'); break
         case 'h': go('/'); break
-        case 'p': go('/parcels'); break
-        case 'd': go('/parcels?view=delivered'); break
-        case 'e': go('/email'); break
-        case 'r': go('/returns'); break
-        case 's': go('/stats'); break
+        case 'i': go('/documents?status=to_sign'); break
+        case 'd': go('/documents'); break
+        case 't': go('/templates'); break
+        case 'v': go('/check'); break
         case ',': go('/settings'); break
         case '[': e.preventDefault(); toggleSidebar(); break
       }
@@ -94,17 +83,20 @@ function Shell() {
   }) // eslint-disable-line react-hooks/exhaustive-deps
 
   const commands: PaletteCommand[] = [
-    { id: 'add', label: 'Add a parcel', icon: 'plus', hint: 'N', keywords: 'new track tracking number order', run: () => add() },
+    { id: 'new', label: 'New document', icon: 'file-plus', hint: 'N', keywords: 'send upload pdf sign contract', run: () => navigate('/new') },
+    { id: 'self', label: 'Sign a PDF myself', icon: 'signature', keywords: 'self fill own', run: () => navigate('/new?self=1') },
     { id: 'home', label: 'Overview', icon: 'home', hint: 'H', run: () => navigate('/') },
-    { id: 'parcels', label: 'Parcels on the way', icon: 'package', hint: 'P', keywords: 'active list', run: () => navigate('/parcels') },
-    { id: 'delivered', label: 'Delivered parcels', icon: 'check-circle', hint: 'D', keywords: 'arrived history', run: () => navigate('/parcels?view=delivered') },
-    { id: 'archive', label: 'Archive', icon: 'archive', keywords: 'old past', run: () => navigate('/parcels?view=archived') },
-    { id: 'email', label: 'Found in your email', icon: 'mail', hint: 'E', keywords: 'pocket mail shipping emails finds', run: () => navigate('/email') },
-    { id: 'returns', label: 'Send back', icon: 'undo', hint: 'R', keywords: 'returns refund deadline', run: () => navigate('/returns') },
-    { id: 'stats', label: 'Stats', icon: 'chart', hint: 'S', keywords: 'shops carriers days spent', run: () => navigate('/stats') },
+    { id: 'tosign', label: 'To sign', icon: 'inbox', hint: 'I', keywords: 'waiting for me my signature inbox', run: () => navigate('/documents?status=to_sign') },
+    { id: 'docs', label: 'Documents', icon: 'file-text', hint: 'D', keywords: 'all list sent', run: () => navigate('/documents') },
+    { id: 'waiting', label: 'Waiting for others', icon: 'hourglass', keywords: 'pending sent remind', run: () => navigate('/documents?status=pending') },
+    { id: 'signed', label: 'Signed documents', icon: 'file-check', keywords: 'completed done finished', run: () => navigate('/documents?status=completed') },
+    { id: 'drafts', label: 'Drafts', icon: 'edit', keywords: 'unsent', run: () => navigate('/documents?status=draft') },
+    { id: 'templates', label: 'Templates', icon: 'template', hint: 'T', keywords: 'reuse direct link', run: () => navigate('/templates') },
+    { id: 'check', label: 'Check a signed PDF', icon: 'check-shield', hint: 'V', keywords: 'verify valid real changed', run: () => navigate('/check') },
     { id: 'settings', label: 'Settings', icon: 'settings', hint: ',', run: () => navigate('/settings') },
-    { id: 'tracking', label: 'Settings: tracking', icon: 'route', keywords: '17track cainiao key automatic', run: () => navigate('/settings/tracking') },
-    { id: 'apps', label: 'Settings: connected apps', icon: 'layers', keywords: 'mail money wishlist inventory calendar tasks contacts documents core', run: () => navigate('/settings/apps') },
+    { id: 'mysig', label: 'Settings: my signature', icon: 'signature', keywords: 'saved initials draw', run: () => navigate('/settings/signature') },
+    { id: 'email', label: 'Settings: email', icon: 'mail', keywords: 'smtp pocket mail send invitations', run: () => navigate('/settings/email') },
+    { id: 'apps', label: 'Settings: connected apps', icon: 'layers', keywords: 'contacts mail documents files tasks invoicing core', run: () => navigate('/settings/apps') },
     { id: 'notify', label: 'Settings: notifications', icon: 'bell', keywords: 'push alerts', run: () => navigate('/settings/notifications') },
     { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'keyboard', hint: '?', run: () => setShortcuts(true) },
   ]
@@ -120,16 +112,15 @@ function Shell() {
           <TopBar onMenu={toggleSidebar} onPalette={() => setPalette(true)} mobile={mobile} compact={narrow} sidebarOpen={sidebarOpen} crumb={crumb} />
           <main className="content"><div className="content-inner"><Outlet /></div></main>
         </div>
-        {mobile && <button type="button" className="fab" aria-label="Add a parcel" title="Add a parcel" onClick={() => add()}><Icon name="plus" size={24} strokeWidth={2.2} /></button>}
+        {mobile && <button type="button" className="fab" aria-label="New document" title="New document" onClick={() => add()}><Icon name="plus" size={24} strokeWidth={2.2} /></button>}
         {palette && <CommandPalette onClose={() => setPalette(false)} commands={commands} />}
         {shortcuts && <ShortcutsSheet onClose={() => setShortcuts(false)} />}
-        {adding && <ParcelModal initialNumber={adding.number} onClose={() => setAdding(null)} onSaved={p => { setAdding(null); navigate(`/parcels/${p.id}`) }} />}
       </div>
     </CrumbCtx.Provider>
   )
 }
 
-const SECTION: Record<string, [string, string]> = { '': ['Overview', '/'], parcels: ['Parcels', '/parcels'], email: ['Found in email', '/email'], returns: ['Send back', '/returns'], stats: ['Stats', '/stats'] }
+const SECTION: Record<string, [string, string]> = { '': ['Overview', '/'], new: ['New document', '/new'], documents: ['Documents', '/documents'], templates: ['Templates', '/templates'] }
 
 function TopBar({ onMenu, onPalette, mobile, compact, sidebarOpen, crumb }: { onMenu: () => void; onPalette: () => void; mobile: boolean; compact: boolean; sidebarOpen: boolean; crumb: string }) {
   const { user, themeMode, setThemeMode, status, setUser } = useApp()

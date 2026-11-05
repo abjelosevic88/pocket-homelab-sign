@@ -228,7 +228,18 @@ export interface VerifyResult {
   match: boolean
   kind: 'signed' | 'original' | ''
   document: { title: string; status: DocStatus; completed_at: string; signers: { name: string; done_at: string; role: Role }[] } | null
+  /** The PDF's digital seal: signed = it has one, valid = nothing changed since. */
+  seal: { signed: boolean; valid: boolean; name: string; at?: string; error?: string }
 }
+
+/** PUT /documents/{id}/recipients/{rid} (change name/email after sending). */
+export interface ChangeRecipientResult { recipient: Recipient; emails: { recipient_id: number; sent: boolean; error: string }[] }
+
+/** POST /public/sign/{token}/unlock: `code` alone works when one code is needed; both when both are. */
+export interface UnlockInput { code?: string; email_code?: string }
+
+/** GET /public/template/{token} — a template's public link. */
+export interface DirectTemplateView { title: string; message: string; sender: { name: string }; role_name: string; pages: PageSize[]; fields: Field[]; app_title: string }
 
 export interface SendResult { document: Doc; emails: { recipient_id: number; sent: boolean; error: string }[] }
 

@@ -1,36 +1,40 @@
-// Left column: the add button, sections with counts, the parcels on their way — the Pocket Calendar sidebar.
-import { Link, NavLink } from 'react-router-dom'
+// Left column: the new-document button, sections with counts, what waits for others — the Pocket Calendar sidebar.
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useApp } from '../lib/app-context'
 import { useData } from '../lib/data'
-import { STATUS } from '../lib/parcels'
 import { Icon } from './icons'
 
 export function Sidebar({ onAdd, onNavigate }: { onAdd: () => void; onNavigate: () => void }) {
   const { status, settings } = useApp()
   const { overview: o } = useData()
+  const loc = useLocation()
   const title = settings?.title || status?.title || 'Pocket Sign'
-  const live = o ? [...o.needs_you, ...o.problems, ...o.on_the_way] : []
-  const nav: { to: string; label: string; icon: string; end?: boolean; count?: number; warn?: boolean }[] = [
-    { to: '/', label: 'Overview', icon: 'home', end: true, count: o?.counts.needs_you, warn: true },
-    { to: '/parcels', label: 'Parcels', icon: 'package', count: o?.counts.active },
-    { to: '/email', label: 'Found in email', icon: 'mail', count: o?.finds, warn: true },
-    { to: '/returns', label: 'Send back', icon: 'undo', count: o?.counts.returns },
-    { to: '/stats', label: 'Stats', icon: 'chart' },
+  const q = new URLSearchParams(loc.search)
+  const onDocs = loc.pathname === '/documents'
+  const toSignActive = onDocs && q.get('status') === 'to_sign'
+  const nav: { to: string; label: string; icon: string; end?: boolean; count?: number; warn?: boolean; active?: boolean }[] = [
+    { to: '/', label: 'Overview', icon: 'home', end: true },
+    { to: '/documents?status=to_sign', label: 'To sign', icon: 'inbox', count: o?.counts.to_sign, warn: true, active: toSignActive },
+    { to: '/documents', label: 'Documents', icon: 'file-text', count: o?.counts.pending, active: onDocs && !toSignActive },
+    { to: '/templates', label: 'Templates', icon: 'template', count: o?.counts.templates },
+    { to: '/check', label: 'Check a PDF', icon: 'check-shield' },
   ]
+  const waiting = o?.waiting || []
   return (
     <aside className="sidebar" aria-label="Pocket Sign">
       <div className="sb-brand">
         <img src="/favicon.svg" alt="" className="sb-logo" />
-        <span className="sb-title">{title !== 'Pocket Sign' ? title : <>Pocket <b>Parcels</b></>}</span>
+        <span className="sb-title">{title !== 'Pocket Sign' ? title : <>Pocket <b>Sign</b></>}</span>
         {status?.version && <span className="sb-version" title={`Version ${status.version}`}>{/^v?\d+\.\d+/.test(status.version) ? 'v' + status.version.replace(/^v/, '').replace(/[-+].*$/, '') : status.version}</span>}
       </div>
-      <button type="button" className="btn primary create-btn" onClick={onAdd} title="Add a parcel (N)">
-        <Icon name="plus" size={15} strokeWidth={2.2} />Add a parcel
+      <button type="button" className="btn primary create-btn" onClick={onAdd} title="New document (N)">
+        <Icon name="plus" size={15} strokeWidth={2.2} />New document
       </button>
 
       <nav className="sb-nav" aria-label="Sections">
         {nav.map(n => (
-          <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate} className={({ isActive }) => `sb-nav-item ${isActive ? 'active' : ''}`}>
+          <NavLink key={n.to} to={n.to} end={n.end} onClick={onNavigate}
+            className={({ isActive }) => `sb-nav-item ${(n.active ?? isActive) ? 'active' : ''}`}>
             <Icon name={n.icon} size={16} />{n.label}
             {!!n.count && <span className={`sb-count ${n.warn ? 'warn' : ''}`}>{n.count}</span>}
           </NavLink>
@@ -38,15 +42,17 @@ export function Sidebar({ onAdd, onNavigate }: { onAdd: () => void; onNavigate: 
       </nav>
 
       <section className="sb-sec">
-        <h4 className="sb-h"><Link to="/parcels" className="sb-h-btn" onClick={onNavigate}>On the way</Link></h4>
-        {o && live.length === 0 && <button type="button" className="sb-row sb-empty" onClick={onAdd}><Icon name="plus" size={14} />Add a parcel to follow</button>}
-        {live.slice(0, 10).map(p => (
-          <NavLink key={p.id} to={`/parcels/${p.id}`} onClick={onNavigate} className={({ isActive }) => `sb-row sb-parcel ${isActive ? 'active' : ''}`} title={`${p.title} — ${p.status_label}`}>
-            <span className={`sb-st st-${p.status}${p.stale ? ' st-stale' : ''}`}><Icon name={STATUS[p.status]?.icon || 'package'} size={13} /></span>
-            <span className="grow ellipsis">{p.title}</span>
+        <h4 className="sb-h"><Link to="/documents?status=pending" className="sb-h-btn" onClick={onNavigate}>Waiting for others</Link></h4>
+        {o && waiting.length === 0 && <div className="sb-row sb-empty muted"><Icon name="check" size={14} />Nothing waiting</div>}
+        {waiting.slice(0, 10).map(d => (
+          <NavLink key={d.id} to={`/documents/${d.id}`} onClick={onNavigate} className={({ isActive }) => `sb-row sb-doc ${isActive ? 'active' : ''}`}
+            title={`${d.title} — ${d.progress.done} of ${d.progress.total} done${d.next ? `, waiting for ${d.next}` : ''}`}>
+            <span className="sb-prog" aria-hidden="true"><span style={{ width: `${d.progress.total ? Math.round(100 * d.progress.done / d.progress.total) : 0}%` }} /></span>
+            <span className="grow ellipsis">{d.title}</span>
+            <span className="sb-frac">{d.progress.done}/{d.progress.total}</span>
           </NavLink>
         ))}
-        {live.length > 10 && <Link to="/parcels" className="sb-row sb-more" onClick={onNavigate}>{live.length - 10} more…</Link>}
+        {waiting.length > 10 && <Link to="/documents?status=pending" className="sb-row sb-more" onClick={onNavigate}>{waiting.length - 10} more…</Link>}
       </section>
 
       <div className="sb-foot">

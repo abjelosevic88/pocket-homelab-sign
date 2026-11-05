@@ -1,5 +1,6 @@
 // Package notify pushes a message to ntfy, an Apprise gateway or a plain
-// JSON webhook. Pocket Sign uses it for parcels out for delivery, ready to pick up or delivered, and return deadlines.
+// JSON webhook. Pocket Sign uses it to tell the sender someone opened,
+// signed or declined a document, and when everyone has signed.
 package notify
 
 import (

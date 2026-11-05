@@ -123,16 +123,36 @@ func serve() {
 		IdleTimeout:       120 * time.Second,
 	}
 	go func() {
-		log.Info("pocket-sign started", "version", version, "addr", cfg.Addr(), "base_url", cfg.BaseURL, "db", cfg.DBPath, "auth_mode", cfg.AuthMode)
+		log.Info("pocket-sign started", "version", version, "addr", cfg.Addr(), "base_url", cfg.BaseURL, "signing_url", cfg.SigningBase(), "db", cfg.DBPath, "auth_mode", cfg.AuthMode)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http server", "err", err)
 			os.Exit(1)
 		}
 	}()
+	// The signing pages alone, for the internet (PUBLIC_PORT).
+	var publicSrv *http.Server
+	if cfg.PublicPort > 0 {
+		publicSrv = &http.Server{
+			Addr:              fmt.Sprintf("%s:%d", cfg.Host, cfg.PublicPort),
+			Handler:           srv.PublicRouter(),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		go func() {
+			log.Info("signing pages listening", "addr", publicSrv.Addr, "public_url", cfg.PublicURL)
+			if err := publicSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("public http server", "err", err)
+				os.Exit(1)
+			}
+		}()
+	}
 	<-ctx.Done()
 	log.Info("shutting down")
 	shutdownCtx, c2 := context.WithTimeout(context.Background(), 15*time.Second)
 	defer c2()
+	if publicSrv != nil {
+		_ = publicSrv.Shutdown(shutdownCtx)
+	}
 	_ = httpSrv.Shutdown(shutdownCtx)
 }
 

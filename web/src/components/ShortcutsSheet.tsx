@@ -1,8 +1,8 @@
 import { Modal } from './ui'
 
 const GROUPS: { title: string; keys: [string[], string][] }[] = [
-  { title: 'Go to', keys: [[['h'], 'Overview'], [['p'], 'Parcels on the way'], [['d'], 'Delivered'], [['e'], 'Found in email'], [['r'], 'Send back'], [['s'], 'Stats'], [[','], 'Settings'], [['/'], 'Search & commands'], [['⌘', 'K'], 'Search & commands']] },
-  { title: 'Add', keys: [[['n'], 'Add a parcel']] },
+  { title: 'Go to', keys: [[['h'], 'Overview'], [['i'], 'To sign'], [['d'], 'Documents'], [['t'], 'Templates'], [['v'], 'Check a PDF'], [[','], 'Settings'], [['/'], 'Search & commands'], [['⌘', 'K'], 'Search & commands']] },
+  { title: 'New', keys: [[['n'], 'New document']] },
   { title: 'Window', keys: [[['['], 'Show or hide the sidebar'], [['esc'], 'Close a dialog or menu']] },
   { title: 'Help', keys: [[['?'], 'This sheet']] },
 ]

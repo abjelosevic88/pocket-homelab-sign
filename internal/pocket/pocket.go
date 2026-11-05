@@ -1,10 +1,8 @@
-// Package pocket talks to sibling Pocket apps: Pocket Mail (shipping
-// emails), Pocket Money (the payment for an order, extra costs), Pocket
-// Wishlist (the wish a parcel is), Pocket Inventory (what arrived goes on
-// the shelves), Pocket Calendar (delivery days as events), Pocket Tasks
-// (pick it up, send it back), Pocket Contacts (who gets a parcel) and
-// Pocket Documents (invoices, customs papers). Same bearer-token JSON API
-// everywhere.
+// Package pocket talks to sibling Pocket apps: Pocket Contacts (who signs),
+// Pocket Mail (sending the emails from the person's own mailbox), Pocket
+// Documents and Pocket Files (where a PDF comes from and where the signed
+// one goes), Pocket Tasks ("Sign …") and Pocket Invoicing (an invoice to
+// sign). Same bearer-token JSON API everywhere.
 package pocket
 
 import (
@@ -14,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"strings"
@@ -146,214 +145,80 @@ func list[T any](raw json.RawMessage, keys ...string) ([]T, error) {
 	return []T{}, nil
 }
 
-// ---------------- Pocket Money ----------------
-
-// Account is a Money account the person can see.
-type Account struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Kind     string `json:"kind"`
-	Currency string `json:"currency"`
-	Everyday bool   `json:"everyday"`
-	Archived bool   `json:"archived"`
-	Role     string `json:"role"` // owner | editor | viewer
-}
-
-// Accounts lists the accounts the person can book on.
-func (c *Client) Accounts(ctx context.Context) ([]Account, error) {
-	var all []Account
-	if err := c.do(ctx, http.MethodGet, "/api/v1/accounts", nil, nil, &all); err != nil {
-		return nil, err
+// doRaw sends a raw body (nil = none) and returns the response bytes (up to max).
+func (c *Client) doRaw(ctx context.Context, method, path string, q url.Values, body io.Reader, contentType string, max int64) ([]byte, string, error) {
+	if !c.Configured() {
+		return nil, "", errors.New("not configured")
 	}
-	out := []Account{}
-	for _, a := range all {
-		if !a.Archived && a.Role != "viewer" {
-			out = append(out, a)
-		}
+	u := c.BaseURL + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
 	}
-	return out, nil
-}
-
-// Category is a Money category.
-type Category struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	FullName string `json:"full_name"`
-	Kind     string `json:"kind"`
-	Archived bool   `json:"archived"`
-}
-
-// Categories lists the expense categories usable on an account.
-func (c *Client) Categories(ctx context.Context, accountID int64) ([]Category, error) {
-	var all []Category
-	path := "/api/v1/categories"
-	if accountID > 0 {
-		path = fmt.Sprintf("/api/v1/accounts/%d/categories", accountID)
-	}
-	if err := c.do(ctx, http.MethodGet, path, nil, nil, &all); err != nil {
-		return nil, err
-	}
-	out := []Category{}
-	for _, ct := range all {
-		if !ct.Archived && ct.Kind != "income" {
-			out = append(out, ct)
-		}
-	}
-	return out, nil
-}
-
-// Tx is what Parcels books: always an expense, in the cost's own currency
-// (Money converts to the account's).
-type Tx struct {
-	AccountID   int64
-	Date        string
-	Amount      int64 // minor units of Currency
-	Currency    string
-	Description string
-	Payee       string
-	CategoryID  int64
-	Tags        []string
-	Notes       string
-	ExternalID  string
-}
-
-// CreateTx books a new expense and returns its id.
-func (c *Client) CreateTx(ctx context.Context, t Tx) (int64, error) {
-	tags := t.Tags
-	if tags == nil {
-		tags = []string{}
-	}
-	body := map[string]any{"kind": "expense", "account_id": t.AccountID, "date": t.Date, "amount": t.Amount, "currency": t.Currency,
-		"description": t.Description, "payee": t.Payee, "tags": tags, "notes": t.Notes, "source": "parcels", "external_id": t.ExternalID}
-	if t.CategoryID > 0 {
-		body["category_id"] = t.CategoryID
-	}
-	var out struct {
-		ID int64 `json:"id"`
-	}
-	if err := c.do(ctx, http.MethodPost, "/api/v1/transactions", nil, body, &out); err != nil {
-		return 0, err
-	}
-	return out.ID, nil
-}
-
-// UpdateTx changes what Parcels owns on the transaction: date, amount,
-// description and payee. Account, category and tags stay as the person left them.
-func (c *Client) UpdateTx(ctx context.Context, id int64, t Tx) error {
-	body := map[string]any{"date": t.Date, "amount": t.Amount, "currency": t.Currency, "description": t.Description, "payee": t.Payee}
-	return c.do(ctx, http.MethodPut, fmt.Sprintf("/api/v1/transactions/%d", id), nil, body, nil)
-}
-
-// DeleteTx removes a transaction; one already gone counts as deleted.
-func (c *Client) DeleteTx(ctx context.Context, id int64) error {
-	err := c.do(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/transactions/%d", id), nil, nil, nil)
-	if errors.Is(err, ErrNotFound) {
-		return nil
-	}
-	return err
-}
-
-// ---------------- Pocket Calendar ----------------
-
-// Calendar is one of the person's calendars.
-type Calendar struct {
-	ID       int64  `json:"id"`
-	Name     string `json:"name"`
-	Color    string `json:"color"`
-	Writable bool   `json:"writable"`
-	Default  bool   `json:"is_default"`
-}
-
-// Calendars lists the calendars the person can write to.
-func (c *Client) Calendars(ctx context.Context) ([]Calendar, error) {
-	var raw json.RawMessage
-	if err := c.do(ctx, http.MethodGet, "/api/v1/calendars", nil, nil, &raw); err != nil {
-		return nil, err
-	}
-	all, err := list[Calendar](raw, "calendars")
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	out := []Calendar{}
-	for _, cal := range all {
-		if cal.Writable {
-			out = append(out, cal)
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer res.Body.Close()
+	switch {
+	case res.StatusCode == http.StatusUnauthorized:
+		return nil, "", errors.New("token rejected (401)")
+	case res.StatusCode == http.StatusNotFound:
+		return nil, "", ErrNotFound
+	case res.StatusCode == http.StatusForbidden:
+		var e struct {
+			Error string `json:"error"`
 		}
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 2000))
+		_ = json.Unmarshal(b, &e)
+		return nil, "", &Forbidden{Msg: e.Error}
+	case res.StatusCode >= 300:
+		var e struct {
+			Error string `json:"error"`
+		}
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 4000))
+		_ = json.Unmarshal(b, &e)
+		return nil, "", &HTTPError{Status: res.StatusCode, Msg: e.Error, Body: b}
 	}
-	return out, nil
+	b, err := io.ReadAll(io.LimitReader(res.Body, max+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if int64(len(b)) > max {
+		return nil, "", fmt.Errorf("the file is larger than %d MB", max>>20)
+	}
+	return b, res.Header.Get("Content-Type"), nil
 }
 
-// Event is an all-day event Parcels keeps in the calendar for a parcel.
-type Event struct {
-	CalendarID  int64
-	Title       string
-	Description string
-	URL         string
-	Date        string
+// HTTPError is any other answer that is not a success.
+type HTTPError struct {
+	Status int
+	Msg    string
+	Body   []byte
 }
 
-func (e Event) body() map[string]any {
-	b := map[string]any{"title": e.Title, "description": e.Description, "url": e.URL, "all_day": true, "start": e.Date, "busy": false, "categories": []string{"Parcels"}}
-	if e.CalendarID > 0 {
-		b["calendar_id"] = e.CalendarID
+func (e *HTTPError) Error() string {
+	if e.Msg != "" {
+		return fmt.Sprintf("HTTP %d: %s", e.Status, e.Msg)
 	}
-	return b
+	return fmt.Sprintf("HTTP %d", e.Status)
 }
 
-// CreateEvent adds the event and returns its id.
-func (c *Client) CreateEvent(ctx context.Context, e Event) (int64, error) {
-	var out struct {
-		EventID int64 `json:"event_id"`
-		ID      any   `json:"id"`
-	}
-	if err := c.do(ctx, http.MethodPost, "/api/v1/events", nil, e.body(), &out); err != nil {
-		return 0, err
-	}
-	if out.EventID > 0 {
-		return out.EventID, nil
-	}
-	// a bare {"id": 12} or an occurrence id like "12:20261104"
-	var id int64
-	_, _ = fmt.Sscan(strings.SplitN(fmt.Sprint(out.ID), ":", 2)[0], &id)
-	return id, nil
-}
+// Forbidden is a 403: the app (or its link) does not allow this.
+type Forbidden struct{ Msg string }
 
-// UpdateEvent moves or renames the event.
-func (c *Client) UpdateEvent(ctx context.Context, id int64, e Event) error {
-	b := e.body()
-	delete(b, "calendar_id")
-	return c.do(ctx, http.MethodPut, fmt.Sprintf("/api/v1/events/%d", id), nil, b, nil)
-}
-
-// DeleteEvent removes the event; one already gone counts as deleted.
-func (c *Client) DeleteEvent(ctx context.Context, id int64) error {
-	err := c.do(ctx, http.MethodDelete, fmt.Sprintf("/api/v1/events/%d", id), nil, nil, nil)
-	if errors.Is(err, ErrNotFound) {
-		return nil
+func (e *Forbidden) Error() string {
+	if e.Msg != "" {
+		return e.Msg
 	}
-	return err
-}
-
-// ---------------- Pocket Tasks ----------------
-
-// Task is a task in Pocket Tasks.
-type Task struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
-	Done  bool   `json:"done"`
-}
-
-// CreateTask adds a task with a link back to the parcel.
-func (c *Client) CreateTask(ctx context.Context, title, notes, due, link string) (*Task, error) {
-	body := map[string]any{"title": title, "notes": notes, "url": link}
-	if due != "" {
-		body["due"] = due
-	}
-	var out Task
-	if err := c.do(ctx, http.MethodPost, "/api/v1/tasks", nil, body, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return "not allowed (403)"
 }
 
 // ---------------- Pocket Contacts ----------------
@@ -366,8 +231,6 @@ type Contact struct {
 	Title  string   `json:"title"`
 	Emails []string `json:"emails"`
 	Phones []string `json:"phones"`
-	URLs   []string `json:"urls"`
-	Note   string   `json:"note"`
 }
 
 // SearchContacts finds the person's contacts.
@@ -383,10 +246,37 @@ func (c *Client) SearchContacts(ctx context.Context, q string, limit int) ([]Con
 	return out, err
 }
 
-// GetContact reads one contact.
-func (c *Client) GetContact(ctx context.Context, id int64) (*Contact, error) {
-	var out Contact
-	return &out, c.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/contacts/%d", id), nil, nil, &out)
+// ---------------- Pocket Mail ----------------
+
+// MailAddress is a name and address as Pocket Mail takes them.
+type MailAddress struct {
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+}
+
+// MailAttachment is a file sent with an email (base64 data).
+type MailAttachment struct {
+	Filename string `json:"filename"`
+	MIME     string `json:"mime"`
+	Data     string `json:"data"`
+}
+
+// Mail is one email Pocket Mail sends from one of the person's accounts.
+type Mail struct {
+	From        string           `json:"from,omitempty"` // which account ("" = Mail's default)
+	To          []MailAddress    `json:"to"`
+	Subject     string           `json:"subject"`
+	BodyHTML    string           `json:"body_html"`
+	BodyText    string           `json:"body_text"`
+	Attachments []MailAttachment `json:"attachments,omitempty"`
+}
+
+// SendMail hands an email to Pocket Mail (it lands in the Sent folder).
+func (c *Client) SendMail(ctx context.Context, m Mail) error {
+	var out struct {
+		Status string `json:"status"`
+	}
+	return c.do(ctx, http.MethodPost, "/api/v1/send", nil, m, &out)
 }
 
 // ---------------- Pocket Documents ----------------
@@ -398,8 +288,8 @@ type Document struct {
 	OriginalName  string `json:"original_name"`
 	Created       string `json:"created"`
 	AddedAt       string `json:"added_at"`
+	Mime          string `json:"mime"`
 	Correspondent string `json:"correspondent_name"`
-	DocumentType  string `json:"document_type_name"`
 }
 
 // SearchDocuments finds the person's documents (newest first without a query).
@@ -415,236 +305,223 @@ func (c *Client) SearchDocuments(ctx context.Context, q string, limit int) ([]Do
 	return list[Document](raw, "documents")
 }
 
-// ---------------- Pocket Inventory ----------------
-
-// Item is a Pocket Inventory item.
-type Item struct {
-	ID       int64   `json:"id"`
-	Name     string  `json:"name"`
-	Quantity float64 `json:"quantity"`
-	Unit     string  `json:"unit"`
-	Location string  `json:"location_name"`
-	Category string  `json:"category_name"`
-	Brand    string  `json:"brand"`
-	Model    string  `json:"model"`
-	Serial   string  `json:"serial"`
+// DownloadDocument reads a document's original file.
+func (c *Client) DownloadDocument(ctx context.Context, id int64, max int64) ([]byte, string, error) {
+	return c.doRaw(ctx, http.MethodGet, fmt.Sprintf("/api/v1/documents/%d/download", id), url.Values{"original": {"1"}}, nil, "", max)
 }
 
-// SearchItems looks up inventory items by name.
-func (c *Client) SearchItems(ctx context.Context, q string, limit int) ([]Item, error) {
-	var raw json.RawMessage
-	if err := c.do(ctx, http.MethodGet, "/api/v1/items", url.Values{"q": {q}, "limit": {fmt.Sprint(limit)}}, nil, &raw); err != nil {
-		return nil, err
-	}
-	return list[Item](raw, "items")
-}
-
-// CreateItem puts something on the shelves and returns it.
-func (c *Client) CreateItem(ctx context.Context, in ItemInput) (*Item, error) {
-	var it Item
-	if err := c.do(ctx, http.MethodPost, "/api/v1/items", nil, in, &it); err != nil {
-		return nil, err
-	}
-	return &it, nil
-}
-
-// ItemInput is a new inventory item.
-type ItemInput struct {
-	Name         string   `json:"name"`
-	Notes        string   `json:"notes,omitempty"`
-	Location     string   `json:"location,omitempty"`
-	Category     string   `json:"category,omitempty"`
-	Quantity     *float64 `json:"quantity,omitempty"`
-	Brand        string   `json:"brand,omitempty"`
-	Tags         string   `json:"tags,omitempty"`
-	Price        *float64 `json:"price,omitempty"` // major units
-	PurchaseDate string   `json:"purchase_date,omitempty"`
-	URL          string   `json:"url,omitempty"`
-}
-
-// ---------------- Pocket Mail ----------------
-
-// Address is a mail address with its display name.
-type Address struct {
+// Tag is a tag in Pocket Documents.
+type Tag struct {
+	ID   int64  `json:"id"`
 	Name string `json:"name"`
-	Addr string `json:"addr"`
 }
 
-// Message is a message in a mail list.
-type Message struct {
-	ID       int64   `json:"id"`
-	Subject  string  `json:"subject"`
-	From     Address `json:"from"`
-	Date     string  `json:"date"`
-	Snippet  string  `json:"snippet"`
-	Category string  `json:"category"`
+// EnsureTags returns the ids of these tag names, adding the missing ones.
+func (c *Client) EnsureTags(ctx context.Context, names []string) ([]int64, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	var raw json.RawMessage
+	if err := c.do(ctx, http.MethodGet, "/api/v1/tags", url.Values{"page_size": {"1000"}}, nil, &raw); err != nil {
+		return nil, err
+	}
+	have, err := list[Tag](raw, "tags")
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, n := range names {
+		found := false
+		for _, t := range have {
+			if strings.EqualFold(t.Name, n) {
+				ids, found = append(ids, t.ID), true
+				break
+			}
+		}
+		if found {
+			continue
+		}
+		var t Tag
+		if err := c.do(ctx, http.MethodPost, "/api/v1/tags", nil, map[string]any{"name": n}, &t); err != nil {
+			return ids, err
+		}
+		if t.ID > 0 {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids, nil
 }
 
-// MessageFull is one message with its text.
-type MessageFull struct {
-	Message
-	Text string `json:"text"`
-	HTML string `json:"html"`
+// UploadDocument files a PDF in Pocket Documents. A file it already has
+// (same bytes) is not added twice: the existing id comes back.
+func (c *Client) UploadDocument(ctx context.Context, name, title, created, externalID string, tags []int64, data []byte) (int64, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("title", title)
+	if created != "" {
+		_ = mw.WriteField("created", created)
+	}
+	_ = mw.WriteField("source", "sign")
+	if externalID != "" {
+		_ = mw.WriteField("external_id", externalID)
+	}
+	if len(tags) > 0 {
+		parts := make([]string, len(tags))
+		for i, t := range tags {
+			parts[i] = fmt.Sprint(t)
+		}
+		_ = mw.WriteField("tags", strings.Join(parts, ","))
+	}
+	fw, err := mw.CreateFormFile("document", name)
+	if err != nil {
+		return 0, err
+	}
+	_, _ = fw.Write(data)
+	_ = mw.Close()
+	b, _, err := c.doRaw(ctx, http.MethodPost, "/api/v1/documents", nil, &buf, mw.FormDataContentType(), 1<<20)
+	if err != nil {
+		var he *HTTPError
+		var dup struct {
+			DuplicateOf int64 `json:"duplicate_of"`
+		}
+		if errors.As(err, &he) && he.Status == http.StatusConflict && json.Unmarshal(he.Body, &dup) == nil && dup.DuplicateOf > 0 {
+			return dup.DuplicateOf, nil
+		}
+		return 0, err
+	}
+	var d struct {
+		ID          int64 `json:"id"`
+		DuplicateOf int64 `json:"duplicate_of"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		return 0, err
+	}
+	return firstID(d.ID, d.DuplicateOf), nil
 }
 
-// Messages lists the person's messages: category (receipts, updates…),
-// a search, newest first.
-func (c *Client) Messages(ctx context.Context, category, q string, limit, offset int) ([]Message, bool, error) {
-	v := url.Values{"limit": {fmt.Sprint(limit)}, "conversations": {"0"}}
-	if offset > 0 {
-		v.Set("offset", fmt.Sprint(offset))
+func firstID(v ...int64) int64 {
+	for _, x := range v {
+		if x > 0 {
+			return x
+		}
 	}
-	if category != "" {
-		v.Set("category", category)
-	}
-	if q != "" {
-		v.Set("q", q)
-	}
+	return 0
+}
+
+// ---------------- Pocket Files ----------------
+
+// FileEntry is a file or folder in Pocket Files.
+type FileEntry struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	IsDir    bool   `json:"is_dir"`
+	Size     int64  `json:"size"`
+	Modified string `json:"modified"`
+	Mime     string `json:"mime"`
+}
+
+// ListFiles lists a folder ("/" = the top) of a space ("" = the person's own files).
+func (c *Client) ListFiles(ctx context.Context, space, path string) ([]FileEntry, error) {
 	var out struct {
-		Messages []Message `json:"messages"`
-		More     bool      `json:"more"`
+		Entries []FileEntry `json:"entries"`
 	}
-	if err := c.do(ctx, http.MethodGet, "/api/v1/messages", v, nil, &out); err != nil {
-		return nil, false, err
+	v := url.Values{"path": {path}}
+	if space != "" {
+		v.Set("space", space)
 	}
-	return out.Messages, out.More, nil
-}
-
-// MessageBody reads one message with its text and HTML. Pocket Mail answers
-// {"message": {…}, "text": "…", "html": "…"}.
-func (c *Client) MessageBody(ctx context.Context, id int64) (*MessageFull, error) {
-	var raw struct {
-		Message *Message `json:"message"`
-		Text    string   `json:"text"`
-		HTML    string   `json:"html"`
-	}
-	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/messages/%d", id), nil, nil, &raw); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/v1/fs/list", v, nil, &out); err != nil {
 		return nil, err
 	}
-	out := MessageFull{Text: raw.Text, HTML: raw.HTML}
-	if raw.Message != nil {
-		out.Message = *raw.Message
-	}
-	if out.ID == 0 {
-		out.ID = id
-	}
-	return &out, nil
+	return out.Entries, nil
 }
 
-// ---------------- Pocket Money: reading ----------------
-
-// Transaction is a Money transaction as Parcels shows it.
-type Transaction struct {
-	ID          int64  `json:"id"`
-	Kind        string `json:"kind"`
-	Date        string `json:"date"`
-	AccountID   int64  `json:"account_id"`
-	Amount      int64  `json:"amount"`
-	AmountHome  int64  `json:"amount_home"`
-	Currency    string `json:"currency"`
-	Description string `json:"description"`
-	Payee       string `json:"payee"`
+// DownloadFile reads one file.
+func (c *Client) DownloadFile(ctx context.Context, space, path string, max int64) ([]byte, string, error) {
+	v := url.Values{"path": {path}}
+	if space != "" {
+		v.Set("space", space)
+	}
+	return c.doRaw(ctx, http.MethodGet, "/api/v1/fs/raw", v, nil, "", max)
 }
 
-// Transactions searches the person's expenses (q matches description and
-// payee) between two dates.
-func (c *Client) Transactions(ctx context.Context, q, from, to string, limit int) ([]Transaction, error) {
-	v := url.Values{"kind": {"expense"}, "limit": {fmt.Sprint(limit)}}
-	if q != "" {
-		v.Set("q", q)
+// UploadFile saves data as dir/name ("Signed/x.pdf" makes the folder); a
+// file with that name already there keeps its place and this one gets a
+// free name. Returns where it landed.
+func (c *Client) UploadFile(ctx context.Context, space, dir, name string, data []byte) (*FileEntry, error) {
+	v := url.Values{"path": {dir}, "name": {name}}
+	if space != "" {
+		v.Set("space", space)
 	}
-	if from != "" {
-		v.Set("from", from)
-	}
-	if to != "" {
-		v.Set("to", to)
-	}
-	var raw json.RawMessage
-	if err := c.do(ctx, http.MethodGet, "/api/v1/transactions", v, nil, &raw); err != nil {
+	b, _, err := c.doRaw(ctx, http.MethodPut, "/api/v1/fs/upload", v, bytes.NewReader(data), "application/pdf", 1<<20)
+	if err != nil {
 		return nil, err
 	}
-	return list[Transaction](raw, "transactions")
-}
-
-// Transaction reads one transaction.
-func (c *Client) Transaction(ctx context.Context, id int64) (*Transaction, error) {
-	var raw json.RawMessage
-	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/transactions/%d", id), nil, nil, &raw); err != nil {
+	var e FileEntry
+	if err := json.Unmarshal(b, &e); err != nil {
 		return nil, err
 	}
-	var wrap struct {
-		Transaction *Transaction `json:"transaction"`
-	}
-	if json.Unmarshal(raw, &wrap) == nil && wrap.Transaction != nil && wrap.Transaction.ID > 0 {
-		return wrap.Transaction, nil
-	}
-	var t Transaction
-	return &t, json.Unmarshal(raw, &t)
+	return &e, nil
 }
 
-// ---------------- Pocket Wishlist ----------------
+// ---------------- Pocket Invoicing ----------------
 
-// Wish is a wish in Pocket Wishlist.
-type Wish struct {
-	ID       int64  `json:"id"`
-	ListID   int64  `json:"list_id"`
-	Title    string `json:"title"`
-	URL      string `json:"url"`
-	Store    string `json:"store"`
-	Price    int64  `json:"price"`
-	Currency string `json:"currency"`
-	Status   string `json:"status"`
-	BoughtAt string `json:"bought_at"`
+// Invoice is an invoice in Pocket Invoicing.
+type Invoice struct {
+	ID         int64   `json:"id"`
+	Number     string  `json:"number"`
+	ClientName string  `json:"client_name"`
+	Status     string  `json:"status"`
+	IssueDate  string  `json:"issue_date"`
+	Currency   string  `json:"currency"`
+	Total      float64 `json:"total"`
 }
 
-// Wishes lists the person's wishes (q filters by name).
-func (c *Client) Wishes(ctx context.Context, q string, limit int) ([]Wish, error) {
+// Invoices lists invoices (q matches number or client).
+func (c *Client) Invoices(ctx context.Context, q string, limit int) ([]Invoice, error) {
 	v := url.Values{"limit": {fmt.Sprint(limit)}}
 	if q != "" {
 		v.Set("q", q)
 	}
 	var raw json.RawMessage
-	if err := c.do(ctx, http.MethodGet, "/api/v1/wishes", v, nil, &raw); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/v1/invoices", v, nil, &raw); err != nil {
 		return nil, err
 	}
-	all, err := list[Wish](raw, "wishes")
-	if err != nil {
+	return list[Invoice](raw, "items")
+}
+
+// InvoicePDF reads an invoice as PDF.
+func (c *Client) InvoicePDF(ctx context.Context, id int64, max int64) ([]byte, error) {
+	b, _, err := c.doRaw(ctx, http.MethodGet, fmt.Sprintf("/api/v1/invoices/%d/pdf", id), nil, nil, "", max)
+	return b, err
+}
+
+// ---------------- Pocket Tasks ----------------
+
+// Task is a task in Pocket Tasks.
+type Task struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	Done  bool   `json:"done"`
+}
+
+// CreateTask adds a task with a link back to Sign; due is YYYY-MM-DD or "".
+func (c *Client) CreateTask(ctx context.Context, title, notes, due, link string) (*Task, error) {
+	body := map[string]any{"title": title, "notes": notes, "url": link}
+	if due != "" {
+		body["due"] = due
+	}
+	var out Task
+	if err := c.do(ctx, http.MethodPost, "/api/v1/tasks", nil, body, &out); err != nil {
 		return nil, err
 	}
-	if q == "" {
-		return all, nil
-	}
-	// older Wishlist versions ignore q
-	out := []Wish{}
-	for _, w := range all {
-		if strings.Contains(strings.ToLower(w.Title+" "+w.Store), strings.ToLower(q)) {
-			out = append(out, w)
-		}
-	}
-	return out, nil
+	return &out, nil
 }
 
-// GetWish reads one wish.
-func (c *Client) GetWish(ctx context.Context, id int64) (*Wish, error) {
-	var w Wish
-	if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/v1/wishes/%d", id), nil, nil, &w); err != nil {
-		return nil, err
+// CompleteTask ticks a task; a task that is gone counts as done.
+func (c *Client) CompleteTask(ctx context.Context, id int64) error {
+	err := c.do(ctx, http.MethodPost, fmt.Sprintf("/api/v1/tasks/%d/complete", id), nil, map[string]any{"done": true}, nil)
+	if errors.Is(err, ErrNotFound) {
+		return nil
 	}
-	return &w, nil
-}
-
-// WishBought is what Parcels tells Wishlist when a wish was ordered.
-type WishBought struct {
-	Date      string `json:"date,omitempty"`
-	Price     *int64 `json:"price,omitempty"`
-	Currency  string `json:"currency,omitempty"`
-	Store     string `json:"store,omitempty"`
-	Notes     string `json:"notes,omitempty"`
-	Inventory *bool  `json:"inventory,omitempty"`
-}
-
-// MarkWishBought marks a wish bought (Wishlist then does its own follow-up:
-// Money, Inventory, Split, as the person set it up there).
-func (c *Client) MarkWishBought(ctx context.Context, id int64, in WishBought) error {
-	return c.do(ctx, http.MethodPost, fmt.Sprintf("/api/v1/wishes/%d/bought", id), nil, in, nil)
+	return err
 }

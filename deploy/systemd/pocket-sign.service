@@ -1,5 +1,5 @@
 [Unit]
-Description=Pocket Sign — follow every parcel in one place
+Description=Pocket Sign — e-signatures on your own server
 After=network-online.target
 Wants=network-online.target
 
@@ -9,7 +9,7 @@ Group=pocket-sign
 ExecStart=/usr/local/bin/pocket-sign
 Environment=DATA_DIR=/var/lib/pocket-sign
 Environment=PORT=8080
-Environment=BASE_URL=https://parcels.example.com
+Environment=BASE_URL=https://sign.example.com
 Environment=SECURE_COOKIES=true
 Restart=on-failure
 RestartSec=3
