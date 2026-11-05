@@ -1,0 +1,23 @@
+[Unit]
+Description=Pocket Sign — follow every parcel in one place
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pocket-sign
+Group=pocket-sign
+ExecStart=/usr/local/bin/pocket-sign
+Environment=DATA_DIR=/var/lib/pocket-sign
+Environment=PORT=8080
+Environment=BASE_URL=https://parcels.example.com
+Environment=SECURE_COOKIES=true
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pocket-sign
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
