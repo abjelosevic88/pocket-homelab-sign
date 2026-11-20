@@ -21,6 +21,21 @@ var linkOffers = []core.Offer{
 	{Scope: "signing:write", Name: "Send documents for signing", Description: "Send a PDF (or one of your templates) to people to sign, remind them and cancel it. It may change only the documents that app sent itself."},
 }
 
+// portable is what Pocket Move may copy out and bring in for a person
+// (docs/move.md in pocket-homelab-core); Register adds move:export/import.
+// Signed documents are records: the import keeps every PDF byte for byte
+// (checked against its checksum) with its audit trail, and a document that
+// was still out for signatures comes in voided, never to be signed again.
+var portable = &core.Portable{
+	Exports: []core.PortableExport{
+		{Path: "/api/v1/export.json", File: "sign.json", Kind: core.KindPocket, Title: "Your documents and templates with the original and signed PDFs, who signed when, the audit trail and your saved signatures"},
+		{Path: "/api/v1/export.csv", File: "documents.csv", Kind: core.KindCSV, Title: "Your documents as a table: who signed, when, and the signed PDF's checksum"},
+	},
+	Imports: []core.PortableImport{
+		{Path: "/api/v1/import", Kind: core.KindPocket, ContentType: "application/json", MaxBytes: 512 << 20, Title: "Adds the documents, templates and saved signatures from another box as records: signed PDFs and audit trails are kept unchanged; documents still out for signatures come in voided; what you already have is left alone"},
+	},
+}
+
 type linkRoute struct {
 	methods string
 	path    *regexp.Regexp
@@ -40,6 +55,9 @@ var errLinkScope = errors.New("outside the link's scope")
 
 // linkAllows reports whether a link token with these scopes may make this request.
 func linkAllows(scopes []string, r *http.Request) bool {
+	if portable.LinkAllows(scopes, r) {
+		return true
+	}
 	for _, lr := range linkRoutes {
 		if !strings.Contains(" "+lr.methods+" ", " "+r.Method+" ") || !lr.path.MatchString(r.URL.Path) {
 			continue

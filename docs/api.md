@@ -84,4 +84,6 @@ Events on the Core bus (each with `user_email`, `document_id`, `title`, `url`): 
 
 ## Settings, data
 
-`GET/PUT /settings`, `GET /settings/system`, `POST /integrations/test {which}` (an app slug, `smtp`, `openai`, `notify`), `POST /notify/test`, `GET/POST/DELETE /tokens`, `GET /backup` (admin), `GET /export.json` (everything of yours, PDFs included), `GET /export.csv` (one row per document), `POST /import` (an export; importing the same file twice adds nothing; documents that were still out for signatures arrive cancelled — their links belonged to the other place). Sealing (admin): `GET/POST/DELETE /seal`. Health: `GET /healthz`, `/readyz`, `/metrics`.
+`GET/PUT /settings`, `GET /settings/system`, `POST /integrations/test {which}` (an app slug, `smtp`, `openai`, `notify`), `POST /notify/test`, `GET/POST/DELETE /tokens`, `GET /backup` (admin), `GET /export.json` (everything of yours, PDFs included), `GET /export.csv` (one row per document), `POST /import` (an export, up to 512 MB; importing the same file twice adds nothing; signed PDFs and audit trails arrive unchanged; documents that were still out for signatures arrive cancelled — their links belonged to the other place). Sealing (admin): `GET/POST/DELETE /seal`. Health: `GET /healthz`, `/readyz`, `/metrics`.
+
+Pocket Move can copy your documents and signatures out and bring them in (`GET /pocket/portable`; link scopes `move:export` / `move:import`). Signed documents come in as records: the signed PDF byte for byte, never signed again.

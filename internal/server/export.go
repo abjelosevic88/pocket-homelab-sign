@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
@@ -200,6 +201,9 @@ func (s *Server) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 
 // importedPending is what a document still out for signatures becomes on
 // import: its signing links belonged to the place it came from.
+// maxImportBytes is the largest export POST /import takes.
+const maxImportBytes = 512 << 20
+
 const importedPending = "Imported from another Pocket Sign while it was still out for signatures: the links from there do not work here. Make a copy to send it again."
 
 // handleImportJSON merges an export into the caller's own data. Each
@@ -207,8 +211,9 @@ const importedPending = "Imported from another Pocket Sign while it was still ou
 // importing the same file twice adds nothing.
 func (s *Server) handleImportJSON(w http.ResponseWriter, r *http.Request) {
 	var doc exportDoc
-	if err := decode(r, &doc); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+	// an export carries every PDF inside it, so it may be far larger than a usual request
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, max(s.cfg.MaxBodyBytes, maxImportBytes))).Decode(&doc); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json (or larger than the import allows)")
 		return
 	}
 	if doc.App != "" && doc.App != "pocket-sign" {
