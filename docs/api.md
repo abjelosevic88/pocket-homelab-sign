@@ -82,6 +82,16 @@ Uses Pocket Contacts `contacts:read`, Pocket Mail `mail:send`, Pocket Documents 
 
 Events on the Core bus (each with `user_email`, `document_id`, `title`, `url`): `sign.sent` (`recipients`), `sign.opened`, `sign.signed` (`name`, `email`, `role`, `done`, `total`), `sign.completed` (`signers`, `sha256`, `source`, `source_ref`), `sign.declined` (`reason`), `sign.voided`, `sign.expired`, and `sign.waiting` — for the person asked to sign, when they have an account here (`user_email` is theirs; `sender_name`, `expires_at`).
 
+## Pocket Search, Pocket Day and Pocket Hub
+
+Sign answers three of the routes every Pocket app can offer (`docs/capabilities.md` in Pocket Core), so Pocket Search, Pocket Day and Pocket Hub find it on their own. Each has its own link scope that opens that one route and nothing else; a signed-in person or a personal token can call them too. They only read. Addresses (`url`) are paths in the app: `/documents/{id}` for your own documents, `/templates/{id}/edit` for a template, `/inbox/{recipient}` for something someone sent you (your signing page here, never the public link). Nothing can be captured: a document needs a PDF.
+
+| Route | Scope | What |
+|---|---|---|
+| `GET /pocket/search?q&limit` | `pocket:search` | `{items}`: your documents and templates as `GET /search` finds them (title, the people it went to, the words in the PDF) and what others on this box sent you, by its title or who sent it. A title that has the words comes first, then a name or an email. Each has `id`, `title`, `snippet` (where it stands and when it was sent: "Waiting for 2 of 3 · sent 3 Nov", "Signed · sent 3 Nov", "To sign by you · from Alice · sent 3 Nov"), `kind` (document, template), `date` and `url`. A query of only signs finds nothing |
+| `GET /pocket/day/{date}?tz` | `pocket:day` | `{date, summary, items}`: documents you sent (`kind` sent), each signature, approval, read or refusal of your documents (signed, approved, read, declined), documents everyone signed (completed), what you signed that others sent you, and the documents whose last day to sign it is (due). `summary` is like "Ana signed Lease; 1 document completed". The day is in `tz` when given, else the server's; unlike `/day/{date}` it reads that whole day however long ago it was |
+| `GET /pocket/widget` | `pocket:widget` | `{line, metrics, items, url}`: what waits for your signature first, then what you sent that still waits on others (the longest waiting first, `detail` "waiting for Marko · sent 3 days ago"), then what ended in the last 30 days. `line` is "1 to sign, 2 waiting on others" or empty; metrics To sign, Waiting on others, Drafts. Someone with nothing waiting and nothing lately gets an empty answer |
+
 ## Settings, data
 
 `GET/PUT /settings`, `GET /settings/system`, `POST /integrations/test {which}` (an app slug, `smtp`, `openai`, `notify`), `POST /notify/test`, `GET/POST/DELETE /tokens`, `GET /backup` (admin), `GET /export.json` (everything of yours, PDFs included), `GET /export.csv` (one row per document), `POST /import` (an export, up to 512 MB; importing the same file twice adds nothing; signed PDFs and audit trails arrive unchanged; documents that were still out for signatures arrive cancelled — their links belonged to the other place). Sealing (admin): `GET/POST/DELETE /seal`. Health: `GET /healthz`, `/readyz`, `/metrics`.

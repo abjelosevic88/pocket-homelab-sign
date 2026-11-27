@@ -36,6 +36,19 @@ var portable = &core.Portable{
 	},
 }
 
+// capabilities is what Pocket Search, Pocket Day and Pocket Hub may ask Sign
+// (docs/capabilities.md in pocket-homelab-core; capabilities.go). Register
+// adds the pocket:* offers; each opens its one route and nothing else. They
+// only read: nothing is sent, reminded, cancelled or signed through them, and
+// a quick line typed elsewhere has nothing to become here (a document needs a PDF).
+var capabilities = core.Capabilities{
+	Search: &core.Searchable{What: "Your documents for signing by title or who signs them, what others sent you to sign, and your templates",
+		Kinds: []string{"document", "template"}, Bangs: []string{"sign", "contract"}},
+	Day: &core.DayFeed{Label: "Sign", One: "document", Many: "documents",
+		What: "Documents you sent, who signed them, the ones everyone signed, what you signed yourself and the last days to sign"},
+	Widget: &core.Widget{Title: "Signatures", What: "What waits for your signature, what waits on others, and what was signed lately"},
+}
+
 type linkRoute struct {
 	methods string
 	path    *regexp.Regexp
@@ -55,7 +68,7 @@ var errLinkScope = errors.New("outside the link's scope")
 
 // linkAllows reports whether a link token with these scopes may make this request.
 func linkAllows(scopes []string, r *http.Request) bool {
-	if portable.LinkAllows(scopes, r) {
+	if portable.LinkAllows(scopes, r) || capabilities.LinkAllows(scopes, r) {
 		return true
 	}
 	for _, lr := range linkRoutes {

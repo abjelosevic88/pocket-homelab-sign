@@ -71,6 +71,8 @@ Set `CORE_URL` and `CORE_REGISTRATION_KEY` and Sign joins the box: people sign i
 
 Other apps can read your documents (`signing:read`: Pocket AI's "what waits for my signature?" and the morning briefing, Pocket Day's journal) or send them for you (`signing:write`: "Get it signed" in Pocket Invoicing, Pocket AI sending a template). Events on the bus: `sign.sent`, `sign.opened`, `sign.signed`, `sign.completed`, `sign.declined`, `sign.voided`, `sign.expired`, `sign.waiting`. Without Core every connection can be made directly with a URL and a token; the Core-only choices stay visible, greyed out.
 
+Pocket Search and Pocket Hub find Sign on their own, with nothing to set up in either: your documents turn up in Search by their title or who signs them, along with what others on the box sent you to sign and your templates (`!sign lease`, `!contract ana`), and Hub shows a "Signatures" widget with what waits for your signature, what waits on others and what was signed lately. The day's signing (sent, signed, completed, last days to sign) is offered the same way (Pocket Day keeps its own reading through `signing:read` for now). None of these send, remind, cancel or sign anything. The routes are in [docs/api.md](docs/api.md#pocket-search-pocket-day-and-pocket-hub).
+
 ## About the signatures
 
 Pocket Sign makes *simple electronic signatures* — the kind DocuSign, Documenso and most e-signature services use for everyday contracts: the evidence is the history (who opened and signed, when, from where, how they were identified) and a sealed PDF that shows any later change. It is not a qualified electronic signature (QES) and does not replace a notary where the law asks for one.

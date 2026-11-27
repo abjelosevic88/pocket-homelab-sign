@@ -218,10 +218,12 @@ func (s *Server) registerWithCore(ctx context.Context) error {
 		Description: "Send a PDF to people to sign — a contract, a quote, a consent form, a rental agreement — or sign one yourself. They sign from a link on any phone, without an account; you see who opened and who signed, send reminders, and get the signed PDF with a certificate of who signed when, sealed so any change shows.",
 		Icon:        "/favicon.svg", Version: Version,
 		URL: s.cfg.CoreAppURL, PublicURL: s.cfg.BaseURL, HealthPath: "/healthz", EnvPrefix: "SIGN",
-		Publishes: eventTopics,
-		Offers:    linkOffers,
-		Uses:      append(linkUses(), core.InferenceUse()),
-		Portable:  portable,
+		Publishes:    eventTopics,
+		Offers:       linkOffers,
+		Uses:         append(linkUses(), core.InferenceUse()),
+		Portable:     portable,
+		Category:     "Work",
+		Capabilities: capabilities,
 	}
 	if s.cfg.BaseURL != "" {
 		m.OIDC = &core.OIDCRequest{RedirectURIs: []string{s.oidcCallbackURL()}}

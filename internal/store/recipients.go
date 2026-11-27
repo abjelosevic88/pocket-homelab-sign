@@ -257,6 +257,36 @@ func (s *Store) Inbox(ctx context.Context, email string, waiting bool, limit int
 	return out, rows.Err()
 }
 
+// InboxOnDay is what a person did, or had to do, between from and to (UTC
+// timestamps, to exclusive) on documents sent to them: the ones they signed,
+// approved or read then, and the ones still waiting for them whose last day
+// to sign falls then.
+func (s *Store) InboxOnDay(ctx context.Context, email, from, to string) ([]InboxRow, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return nil, nil
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+prefixCols(recCols, "r.")+`, `+prefixCols(docCols, "d.")+`, u.name, u.email
+		FROM recipients r JOIN documents d ON d.id = r.document_id JOIN users u ON u.id = d.user_id
+		WHERE r.email = ? AND d.kind = 'document' AND r.role != 'cc' AND (
+			(r.status = 'done' AND r.done_at >= ? AND r.done_at < ?)
+			OR (r.status IN ('sent','opened') AND d.status = 'pending' AND d.expires_at >= ? AND d.expires_at < ?))
+		ORDER BY r.id LIMIT 1000`, email, from, to, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []InboxRow
+	for rows.Next() {
+		var ir InboxRow
+		if err := scanInbox(rows, &ir); err != nil {
+			return nil, err
+		}
+		out = append(out, ir)
+	}
+	return out, rows.Err()
+}
+
 func scanInbox(rows *sql.Rows, ir *InboxRow) error {
 	r := &ir.Recipient
 	d := &ir.Document

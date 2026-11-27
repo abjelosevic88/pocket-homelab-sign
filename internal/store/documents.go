@@ -358,3 +358,26 @@ func firstNonEmpty(v ...string) string {
 	}
 	return ""
 }
+
+// DocumentsOnDay is a person's documents sent, completed or due (the last day
+// to sign, still pending or run out) between from and to: UTC timestamps,
+// from inclusive, to exclusive. Pocket Day's day, read in full whatever day it is.
+func (s *Store) DocumentsOnDay(ctx context.Context, uid int64, from, to string) ([]Document, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+docCols+` FROM documents WHERE user_id = ? AND kind = 'document' AND (
+		(sent_at >= ? AND sent_at < ?) OR (completed_at >= ? AND completed_at < ?)
+		OR (expires_at >= ? AND expires_at < ? AND status IN ('pending', 'expired'))) ORDER BY id LIMIT 1000`,
+		uid, from, to, from, to, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Document
+	for rows.Next() {
+		d, err := scanDoc(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *d)
+	}
+	return out, rows.Err()
+}
